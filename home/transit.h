@@ -1,4 +1,5 @@
 #pragma once
+#include "logic.h"
 // Transit page, opened from the transit box: LIRR both ways, subway lines, buses, service changes.
 // Data: sensor.reterminal_transit_feeds / _arrivals attributes (HA package), one |-separated line per item.
 
@@ -15,41 +16,8 @@ struct Transit {
   const std::string &alerts;  // tag|when|header
 };
 
-// Greedy word wrap into at most max lines of width w; "..." ends the last line when text is left over.
-inline std::vector<std::string> wrap(Display &it, const std::string &s, font::Font *f, int w, int max) {
-  auto width = [&](const std::string &t) {
-    int x, y, tw, h;
-    it.get_text_bounds(0, 0, t.c_str(), f, TextAlign::TOP_LEFT, &x, &y, &tw, &h);
-    return tw;
-  };
-  std::vector<std::string> lines{""};
-  for (auto &word : split(s, ' ')) {
-    if (word.empty()) continue;
-    std::string &cur = lines.back();
-    const std::string next = cur.empty() ? word : cur + " " + word;
-    if (cur.empty() || width(next) <= w) {
-      cur = next;
-      continue;
-    }
-    if ((int) lines.size() == max) {
-      while (!cur.empty() && width(cur + "...") > w)
-        do cur.pop_back(); while (!cur.empty() && (cur.back() & 0xC0) == 0x80);  // whole UTF-8 characters
-      cur += "...";
-      break;
-    }
-    lines.push_back(word);
-  }
-  return lines;
-}
-
 inline void transit_page(Display &it, const Transit &t) {
   page_header(it, "Transit");
-  auto rows = [](const std::string &s) {
-    std::vector<std::vector<std::string>> out;
-    for (auto &line : split(s, '\n')) out.push_back(split(line, '|'));
-    return out;
-  };
-  auto field = [](const std::vector<std::string> &r, size_t i) { return i < r.size() ? r[i] : std::string(); };
   auto head = [&](int x, int y, const char *icon, const char *label) {
     txt(it, x, y + 4, t.icon, BLACK, TextAlign::TOP_LEFT, icon);
     txt(it, x + 52, y, f_h2, BLACK, TextAlign::TOP_LEFT, label);
@@ -58,7 +26,7 @@ inline void transit_page(Display &it, const Transit &t) {
   // LIRR, left column.
   head(48, 180, "\U000F052C", ("LIRR " + std::string(t.station) + " to Manhattan").c_str());
   int y = 240;
-  for (auto &r : rows(t.west)) {
+  for (auto &r : lines(t.west)) {
     if (y > 240 + 4 * 46) break;
     txt(it, 48, y, f_txt_b, BLACK, TextAlign::TOP_LEFT, field(r, 0));
     txt(it, 200, y, f_txt, BLACK, TextAlign::TOP_LEFT, field(r, 1));
@@ -70,7 +38,7 @@ inline void transit_page(Display &it, const Transit &t) {
 
   head(48, 480, "\U000F052C", ("Manhattan to " + std::string(t.station)).c_str());
   y = 540;
-  for (auto &r : rows(t.east)) {
+  for (auto &r : lines(t.east)) {
     if (y > 540 + 4 * 46) break;
     txt(it, 48, y, f_txt_b, BLACK, TextAlign::TOP_LEFT, field(r, 0));
     txt(it, 200, y, f_txt, BLACK, TextAlign::TOP_LEFT, field(r, 1));
@@ -84,7 +52,7 @@ inline void transit_page(Display &it, const Transit &t) {
   it.filled_rectangle(960, 180, 3, 580, LIGHT);
   head(1000, 180, "\U000F06AC", ("Subway at " + std::string(t.subway_station)).c_str());
   y = 245;
-  for (auto &r : rows(t.subway)) {
+  for (auto &r : lines(t.subway)) {
     if (y > 245 + 3 * 58) break;
     it.filled_circle(1026, y + 22, 26, BLACK);
     it.print(1026, y + 22, f_txt_b, WHITE, TextAlign::CENTER, field(r, 0).c_str(), BLACK);
@@ -94,7 +62,7 @@ inline void transit_page(Display &it, const Transit &t) {
   }
   head(1000, 500, "\U000F00E7", "Buses");
   y = 560;
-  for (auto &r : rows(t.buses)) {
+  for (auto &r : lines(t.buses)) {
     if (y > 560 + 58) break;
     txt(it, 1000, y, f_txt_b, BLACK, TextAlign::TOP_LEFT, field(r, 0));
     const std::string times = field(r, 1);
@@ -106,9 +74,14 @@ inline void transit_page(Display &it, const Transit &t) {
   it.filled_rectangle(48, 790, 1776, 3, LIGHT);
   txt(it, 48, 805, f_h2, BLACK, TextAlign::TOP_LEFT, "Service changes");
   y = 875;
-  for (auto &r : rows(t.alerts)) {
+  for (auto &r : lines(t.alerts)) {
     const bool now = field(r, 1) == "Now";
-    auto when = wrap(it, field(r, 1), f_small, 330, 2), head = wrap(it, field(r, 2), f_small, 1270, 2);
+    auto width = [&](const std::string &s) {
+      int x, y, w, h;
+      it.get_text_bounds(0, 0, s.c_str(), f_small, TextAlign::TOP_LEFT, &x, &y, &w, &h);
+      return w;
+    };
+    auto when = wrap(field(r, 1), width, 330, 2), head = wrap(field(r, 2), width, 1270, 2);
     const int h = (int) std::max(when.size(), head.size()) * 38;
     if (y + h > 1396) break;
     txt(it, 48, y - 4, f_txt_b, BLACK, TextAlign::TOP_LEFT, field(r, 0));

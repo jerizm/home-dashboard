@@ -1,4 +1,5 @@
 #pragma once
+#include "logic.h"
 // Energy page, opened from the Electricity and Solar tiles: power now, today's totals, each panel's
 // production today (laid out like the roof), used vs. solar for the last 24 hours, and use per circuit.
 
@@ -14,18 +15,6 @@ struct Energy {
 inline std::string energy_w(float w) {
   if (std::isnan(w)) return "--";
   return std::fabs(w) >= 1000 ? fmt(w / 1000, 2) + " kW" : fmt(w, 0) + " W";
-}
-
-// Parses label|used|solar lines.
-inline void energy_rows(const std::string &s, std::vector<int> &label, std::vector<std::pair<float, float>> &v,
-                        float &max) {
-  for (auto &line : split(s, '\n')) {
-    auto f = split(line, '|');
-    if (f.size() < 3) continue;
-    label.push_back(atoi(f[0].c_str()));
-    v.push_back({std::max(0.f, (float) atof(f[1].c_str())), std::max(0.f, (float) atof(f[2].c_str()))});
-    max = std::max({max, v.back().first, v.back().second});
-  }
 }
 
 // Two bars per slot, side by side: used (black), solar (gray).
@@ -53,23 +42,16 @@ inline void energy_chart(Display &it, int y, const std::string &data, int h) {
   const int n = v.size(), w = (r.w - (n - 1) * gap) / n;
   for (int i = 0; i < n; i++) {
     if (label[i] % 3) continue;
-    char buf[8];
-    snprintf(buf, sizeof(buf), "%d %s", (label[i] + 11) % 12 + 1, label[i] < 12 ? "AM" : "PM");
-    txt(it, r.x + i * (w + gap) + w / 2, r.y + h + 12, f_small, GRAY, TextAlign::TOP_CENTER, buf);
+    txt(it, r.x + i * (w + gap) + w / 2, r.y + h + 12, f_small, GRAY, TextAlign::TOP_CENTER, hour12(label[i]));
   }
 }
 
 // Use per circuit (IoTaWatt), 2 columns of 5, bars scaled to the largest.
 inline void energy_circuits(Display &it, int y, const std::string &data) {
   txt(it, 48, y, f_h2, BLACK, TextAlign::TOP_LEFT, "Last 24 hours by circuit");
-  std::vector<std::pair<std::string, float>> c;
+  const auto c = circuit_rows(data);
   float max = 0;
-  for (auto &line : split(data, '\n')) {
-    auto f = split(line, '|');
-    if (f.size() < 2) continue;
-    c.push_back({f[0], std::max(0.f, (float) atof(f[1].c_str()))});
-    max = std::max(max, c.back().second);
-  }
+  for (auto &x : c) max = std::max(max, x.second);
   if (max <= 0) return;
   for (size_t i = 0; i < c.size() && i < 10; i++) {
     const int x = 48 + (i / 5) * 908, yy = y + 64 + (i % 5) * 44, bw = (int) (370 * c[i].second / max);

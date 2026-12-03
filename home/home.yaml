@@ -36,6 +36,7 @@ packages:
 
 esphome:
   includes:
+    - logic.h
     - transit.h
     - wear.h
 
@@ -98,9 +99,7 @@ display:
         return w > 952;
       };
       if (too_wide(alert)) {  // cut whole UTF-8 characters until "..." fits the box
-        do {
-          do alert.pop_back(); while (!alert.empty() && (alert.back() & 0xC0) == 0x80);
-        } while (!alert.empty() && too_wide(alert + "..."));
+        do ui::pop_char(alert); while (!alert.empty() && too_wide(alert + "..."));
         alert += "...";
       }
       ui::txt(it, 48, 1140, id(f_small), ui::GRAY, TextAlign::TOP_LEFT, alert);

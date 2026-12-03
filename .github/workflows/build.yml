@@ -16,6 +16,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Host test of home/logic.h
+        run: c++ -std=c++17 -Wall home/test/logic_test.cpp -o logic_test && ./logic_test
+
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
