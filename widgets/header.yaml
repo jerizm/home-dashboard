@@ -1,0 +1,6 @@
+# Header: date, last update time, power source. No HA entity.
+# Draw: ui::header(it, {x, y, w, h})   (h ~ 100)
+#       ui::header(it, {x, y, w, h}, "agenda")   touching the date opens the month view of widgets/agenda.yaml
+esphome:
+  includes:
+    - header.h

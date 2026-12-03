@@ -1,0 +1,21 @@
+# One light or switch (light.* / switch.*), listed on the sub-page of a widgets/lights.yaml panel and
+# switched by its All on / All off:
+#   packages:
+#     kitchen: !include { file: widgets/light.yaml, vars: { id: kitchen, entity: light.kitchen, name: Kitchen, panel: lights } }
+defaults:
+  panel: lights   # id of the widgets/lights.yaml package
+
+esphome:
+  includes:
+    - lights.h
+  on_boot:
+    - priority: 600
+      then:
+        - lambda: ui::add_light("${panel}", "${name}", "${entity}", id(${id}_state));
+
+text_sensor:
+  - platform: homeassistant
+    id: ${id}_state
+    entity_id: ${entity}
+    on_value:
+      - script.execute: ${panel}_redraw

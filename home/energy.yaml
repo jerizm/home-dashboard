@@ -1,0 +1,139 @@
+# Energy page (IoTaWatt + Enphase panels), opened from the Electricity and Solar tiles by home.yaml:
+#   ui::open("energy", id(energy_view));
+# Uses the house_power / solar_power tiles' sensors; history comes from recorder.get_statistics on each refresh.
+esphome:
+  includes:
+    - energy.h
+
+globals:
+  - id: energy_hours   # last 24 hours: hour|used Wh|solar Wh per line
+    type: std::string
+    restore_value: no
+  - id: energy_days    # today: weekday (0 = Monday)|used Wh|solar Wh
+    type: std::string
+    restore_value: no
+  - id: energy_circuits  # last 24 hours per IoTaWatt circuit, largest first: name|Wh per line
+    type: std::string
+    restore_value: no
+  - id: energy_range   # start of the hourly and daily statistics (local time)
+    type: std::vector<std::string>
+    restore_value: no
+  - id: energy_view
+    type: std::function<void(display::Display &)>
+    restore_value: no
+    initial_value: |-
+      [](display::Display &it) {
+        ui::energy_page(it, {house_power_power, solar_power_power, grid_power,
+                             {panel_0, panel_1, panel_2, panel_3, panel_4, panel_5, panel_6, panel_7,
+                              panel_8, panel_9, panel_10, panel_11, panel_12, panel_13, panel_14},
+                             energy_hours->value(), energy_days->value(), energy_circuits->value()});
+      }
+
+sensor:
+  - { platform: homeassistant, id: grid_power, entity_id: sensor.grid }
+  # Same order as the Lovelace solar grid: left column (tall) top to bottom, then the right column.
+  - { platform: homeassistant, id: panel_0, entity_id: "sensor.inverter_${panel_0}_energy_production_today" }
+  - { platform: homeassistant, id: panel_1, entity_id: "sensor.inverter_${panel_1}_energy_production_today" }
+  - { platform: homeassistant, id: panel_2, entity_id: "sensor.inverter_${panel_2}_energy_production_today" }
+  - { platform: homeassistant, id: panel_3, entity_id: "sensor.inverter_${panel_3}_energy_production_today" }
+  - { platform: homeassistant, id: panel_4, entity_id: "sensor.inverter_${panel_4}_energy_production_today" }
+  - { platform: homeassistant, id: panel_5, entity_id: "sensor.inverter_${panel_5}_energy_production_today" }
+  - { platform: homeassistant, id: panel_6, entity_id: "sensor.inverter_${panel_6}_energy_production_today" }
+  - { platform: homeassistant, id: panel_7, entity_id: "sensor.inverter_${panel_7}_energy_production_today" }
+  - { platform: homeassistant, id: panel_8, entity_id: "sensor.inverter_${panel_8}_energy_production_today" }
+  - { platform: homeassistant, id: panel_9, entity_id: "sensor.inverter_${panel_9}_energy_production_today" }
+  - { platform: homeassistant, id: panel_10, entity_id: "sensor.inverter_${panel_10}_energy_production_today" }
+  - { platform: homeassistant, id: panel_11, entity_id: "sensor.inverter_${panel_11}_energy_production_today" }
+  - { platform: homeassistant, id: panel_12, entity_id: "sensor.inverter_${panel_12}_energy_production_today" }
+  - { platform: homeassistant, id: panel_13, entity_id: "sensor.inverter_${panel_13}_energy_production_today" }
+  - { platform: homeassistant, id: panel_14, entity_id: "sensor.inverter_${panel_14}_energy_production_today" }
+
+script:
+  - id: !extend fetch_data
+    then:
+      - lambda: |-
+          time_t now = ::time(nullptr);
+          char h[24], d[24];
+          struct tm t;
+          time_t from = now - 23 * 3600;
+          localtime_r(&from, &t);
+          strftime(h, sizeof(h), "%Y-%m-%d %H:00:00", &t);
+          localtime_r(&now, &t);
+          strftime(d, sizeof(d), "%Y-%m-%d 00:00:00", &t);
+          id(energy_range) = {h, d};
+      - homeassistant.action:
+          action: recorder.get_statistics
+          data:
+            period: hour
+            types: change
+            start_time: !lambda return id(energy_range)[0];
+          data_template:  # rendered by HA into a list
+            statistic_ids: "{{ ['sensor.house_consume_wh', 'sensor.generation_wh'] }}"
+          capture_response: true
+          response_template: |-
+            {%- set s = response.statistics -%}
+            {%- set sol = s.get('sensor.generation_wh', []) -%}
+            {%- for r in s.get('sensor.house_consume_wh', []) -%}
+            {{ as_local(as_datetime(r.start)).hour }}|{{ (r.change or 0) | round | int }}|{{ (sol | selectattr('start', 'eq', r.start) | map(attribute='change') | first | default(0) or 0) | round | int }}
+            {% endfor -%}
+          on_success:
+            - lambda: |-
+                auto v = response["response"];
+                id(energy_hours) = v.is<const char *>() ? std::string(v.as<const char *>()) : "";
+          on_error:
+            - logger.log:
+                format: "recorder.get_statistics (energy hours): %s"
+                args: ["error.c_str()"]
+      - homeassistant.action:
+          action: recorder.get_statistics
+          data:
+            period: day
+            types: change
+            start_time: !lambda return id(energy_range)[1];
+          data_template:
+            statistic_ids: "{{ ['sensor.house_consume_wh', 'sensor.generation_wh'] }}"
+          capture_response: true
+          response_template: |-
+            {%- set s = response.statistics -%}
+            {%- set sol = s.get('sensor.generation_wh', []) -%}
+            {%- for r in s.get('sensor.house_consume_wh', []) -%}
+            {{ as_local(as_datetime(r.start)).weekday() }}|{{ (r.change or 0) | round | int }}|{{ (sol | selectattr('start', 'eq', r.start) | map(attribute='change') | first | default(0) or 0) | round | int }}
+            {% endfor -%}
+          on_success:
+            - lambda: |-
+                auto v = response["response"];
+                id(energy_days) = v.is<const char *>() ? std::string(v.as<const char *>()) : "";
+          on_error:
+            - logger.log:
+                format: "recorder.get_statistics (energy days): %s"
+                args: ["error.c_str()"]
+      - homeassistant.action:
+          action: recorder.get_statistics
+          data:
+            period: hour
+            types: change
+            start_time: !lambda return id(energy_range)[0];
+          data_template:
+            statistic_ids: >-
+              {{ ['sensor.fridge_wh', 'sensor.kitchen_wh', 'sensor.lr_dr_outlets_wh', 'sensor.upstairs_wh', 'sensor.basement_outlets_wh',
+                  'sensor.acs_wh', 'sensor.boiler_room_wh', 'sensor.wash_dry_wh', 'sensor.everything_else_wh'] }}
+          capture_response: true
+          response_template: |-
+            {%- set names = {'sensor.fridge_wh': 'Fridge', 'sensor.kitchen_wh': 'Kitchen', 'sensor.lr_dr_outlets_wh': 'LR/DR outlets',
+                             'sensor.upstairs_wh': 'Upstairs', 'sensor.basement_outlets_wh': 'Basement outlets', 'sensor.acs_wh': 'ACs',
+                             'sensor.boiler_room_wh': 'Boiler room', 'sensor.wash_dry_wh': 'Washer/dryer', 'sensor.everything_else_wh': 'Everything else'} -%}
+            {%- set ns = namespace(c=[]) -%}
+            {%- for k, rows in response.statistics.items() if k in names -%}
+            {%- set ns.c = ns.c + [(rows | map(attribute='change') | select('number') | sum, names[k])] -%}
+            {%- endfor -%}
+            {%- for wh, n in ns.c | sort(reverse=true) -%}
+            {{ n }}|{{ wh | round | int }}
+            {% endfor -%}
+          on_success:
+            - lambda: |-
+                auto v = response["response"];
+                id(energy_circuits) = v.is<const char *>() ? std::string(v.as<const char *>()) : "";
+          on_error:
+            - logger.log:
+                format: "recorder.get_statistics (energy circuits): %s"
+                args: ["error.c_str()"]

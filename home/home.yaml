@@ -1,0 +1,166 @@
+# My screen, based on example.yaml. Flash: esphome run home/home.yaml --device <ip or /dev/cu.wchusbserial*>
+substitutions:
+  <<: !include local.yaml  # stops and serials, not committed
+  name: reterminal-e1003
+  friendly_name: reTerminal E1003
+  language: en
+  hardware: ../hardware.yaml
+
+packages:
+  hardware: !include ${hardware}
+  weather: !include { file: ../widgets/weather.yaml, vars: { id: weather, entity: weather.home } }
+
+  living_room: !include { file: ../widgets/room.yaml, vars: { id: living_room, entity: climate.living_room, name: Living room, step: "1" } }
+  bedroom: !include { file: ../widgets/room.yaml, vars: { id: bedroom, entity: climate.bedroom, name: Bedroom, step: "1" } }
+  kids_room: !include { file: ../widgets/room.yaml, vars: { id: kids_room, entity: climate.kid_s_room, name: Kid's room, step: "1" } }
+  back_bedroom: !include { file: ../widgets/room.yaml, vars: { id: back_bedroom, entity: climate.back_bedroom, name: Back bedroom, step: "1" } }
+  bathroom: !include { file: ../widgets/room.yaml, vars: { id: bathroom, entity: climate.bathroom, name: Bathroom, step: "1" } }
+  basement: !include { file: ../widgets/room.yaml, vars: { id: basement, entity: climate.basement, name: Basement, step: "1" } }
+
+  house_power: !include { file: ../widgets/power.yaml, vars: { id: house_power, entity: sensor.house_consume, title: Electricity, subtitle: house consumption } }
+  solar_power: !include { file: ../widgets/power.yaml, vars: { id: solar_power, entity: sensor.generation, title: Solar, subtitle: current production } }
+
+  lights: !include { file: ../widgets/lights.yaml, vars: { id: lights, timer: script.none, timer_label: "" } }  # timer hidden (patched lights.h); script.none is a placeholder
+  # light.living_room is an HA light group: Kitchen + Living Main + Dining.
+  living_group: !include { file: ../widgets/light.yaml, vars: { id: living_group, entity: light.living_room, name: Living Room } }
+  living_light: !include { file: ../widgets/light.yaml, vars: { id: living_light, entity: light.living_room_main_lights, name: Living Main } }
+  dining_light: !include { file: ../widgets/light.yaml, vars: { id: dining_light, entity: light.dining_room_lights, name: Dining room } }
+  kitchen_light: !include { file: ../widgets/light.yaml, vars: { id: kitchen_light, entity: light.kitchen_lights, name: Kitchen } }
+  master_light: !include { file: ../widgets/light.yaml, vars: { id: master_light, entity: light.master_lights, name: Master } }
+  kids_light: !include { file: ../widgets/light.yaml, vars: { id: kids_light, entity: light.kids_room_light, name: Kid's room } }
+  back_light: !include { file: ../widgets/light.yaml, vars: { id: back_light, entity: light.back_bedroom_light, name: Back bedroom } }
+  basement_light: !include { file: ../widgets/light.yaml, vars: { id: basement_light, entity: light.basement_lights, name: Basement } }
+
+  house: !include house.yaml
+  energy: !include energy.yaml
+
+esphome:
+  includes:
+    - transit.h
+    - wear.h
+
+# Upstream relies on the captive portal for Wi-Fi; set it here so a USB flash comes up connected.
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+display:
+  - id: !extend epaper_display
+    lambda: |-
+      if (ui::begin(it)) return;
+
+      // Power source, tiny in the top-right corner: bolt on mains, battery icon by level (nearest 10 %) otherwise.
+      static const char *const bat[] = {"\U000F008E", "\U000F007A", "\U000F007B", "\U000F007C", "\U000F007D", "\U000F007E",
+                                        "\U000F007F", "\U000F0080", "\U000F0081", "\U000F0082", "\U000F0079"};
+      const float lvl = id(battery_level).state;
+      ui::txt(it, 1864, 6, id(power_icon), ui::GRAY, TextAlign::TOP_RIGHT,
+              id(on_mains) ? "\U000F0241" : bat[std::isnan(lvl) ? 0 : std::clamp((int) ((lvl + 5) / 10), 0, 10)]);
+
+      // Temperature bar at the very top: 9 cells of 194 px (name over value). The 6 rooms open the thermostat page.
+      const std::pair<const char *, sensor::Sensor *> temps[] = {
+          {"Living", id(living_room_cur)}, {"Bedroom", id(bedroom_cur)}, {"Kid's", id(kids_room_cur)},
+          {"Back BR", id(back_bedroom_cur)}, {"Bath", id(bathroom_cur)}, {"Basement", id(basement_cur)},
+          {"Fridge", id(fridge_temp)}, {"Sink", id(sink_temp)}, {"Boiler", id(boiler_temp)}};
+      for (int i = 0; i < 9; i++) {
+        const int cx = 48 + i * 194 + 97;
+        ui::txt(it, cx, 16, id(f_small), ui::GRAY, TextAlign::TOP_CENTER, temps[i].first);
+        ui::txt(it, cx, 52, id(f_txt_b), ui::BLACK, TextAlign::TOP_CENTER, ui::fmt(temps[i].second->state, 0) + "°");
+      }
+      ui::zone({48, 0, 6 * 194, 104}, [] {
+        ui::open("heating", [](display::Display &it) {
+          ui::heating_page(it, "Rooms", {id(living_room), id(bedroom), id(kids_room), id(back_bedroom), id(bathroom), id(basement)});
+        });
+      });
+      it.filled_rectangle(48, 108, 1776, 4, ui::BLACK);
+
+      id(weather)(it, {40, 128, 978, 620});
+      it.filled_rectangle(1018, 138, 3, 600, ui::LIGHT);
+      id(lights)(it, {1060, 138, 764, 600});
+
+      it.filled_rectangle(48, 790, 1776, 4, ui::BLACK);  // below the lights' status line (y ~742-774)
+
+      // Transit box (48, 810, 952 x 585), from the HA sensors of home/ha-package.example.yaml.
+      ui::txt(it, 48, 810, id(f_h2), ui::BLACK, TextAlign::TOP_LEFT, "Transit");
+      auto row = [&](int y, const char *icon, const char *label, const std::string &v) {
+        const std::string s = v.empty() ? "--" : v;
+        ui::txt(it, 48, y - 4, id(transit_icon), ui::GRAY, TextAlign::TOP_LEFT, icon);
+        ui::txt(it, 96, y, id(f_small), ui::GRAY, TextAlign::TOP_LEFT, label);
+        ui::txt(it, 48, y + 36, ui::fit(it, s, 952, {id(f_txt_b), id(f_small)}), ui::BLACK, TextAlign::TOP_LEFT, s);
+      };
+      // Rows 90 px apart (32 px label + 48 px value); the last ends at ~1379, inside the box.
+      row(870, "\U000F052C", "${lirr_out_label}", id(lirr_gct).state);
+      row(960, "\U000F052C", "${lirr_in_label}", id(lirr_home).state);
+      row(1050, "\U000F06AC", "${subway_label}", id(subway).state);
+      std::string alert = id(subway_alert).state;
+      auto too_wide = [&](const std::string &s) {
+        int x1, y1, w, h;
+        it.get_text_bounds(0, 0, s.c_str(), id(f_small), TextAlign::TOP_LEFT, &x1, &y1, &w, &h);
+        return w > 952;
+      };
+      if (too_wide(alert)) {  // cut whole UTF-8 characters until "..." fits the box
+        do {
+          do alert.pop_back(); while (!alert.empty() && (alert.back() & 0xC0) == 0x80);
+        } while (!alert.empty() && too_wide(alert + "..."));
+        alert += "...";
+      }
+      ui::txt(it, 48, 1140, id(f_small), ui::GRAY, TextAlign::TOP_LEFT, alert);
+      row(1205, "\U000F00E7", "${bus1_label}", id(bus1).state);
+      row(1295, "\U000F00E7", "${bus2_label}", id(bus2).state);
+      it.filled_rectangle(1018, 810, 3, 575, ui::LIGHT);
+      ui::zone({48, 800, 952, 590}, [] {
+        ui::open("transit", [](display::Display &it) {
+          ui::transit_page(it, {id(transit_icon), "${lirr_station}", "${subway_station}", id(transit_west).state, id(transit_east).state, id(lirr_home).state,
+                                id(transit_subway).state, id(transit_buses).state, id(transit_alerts).state});
+        });
+      });
+
+      id(house_power)(it, {1060, 820, 370, 220});
+      id(solar_power)(it, {1454, 820, 370, 220});
+      ui::zone({1046, 805, 792, 250}, [] { ui::open("energy", id(energy_view)); });  // both tiles open the Energy page
+      ui::wear(it, {1060, 1100, 370, 220}, id(wear_icon), id(weather_hourly));
+      id(house)(it, {1454, 1100, 370, 220});  // opens the Alarm keypad page
+
+      // Last refresh time, bottom right under the tiles.
+      auto now = id(ha_time).now();
+      if (now.is_valid()) {
+        std::string t = now.strftime("%I:%M %p");
+        if (t[0] == '0') t.erase(0, 1);
+        ui::txt(it, 1824, 1396, id(f_small), ui::GRAY, TextAlign::BOTTOM_RIGHT, "Updated " + t);
+      }
+
+font:
+  - file: { type: web, url: "https://raw.githubusercontent.com/Templarian/MaterialDesign-Webfont/v7.4.47/fonts/materialdesignicons-webfont.ttf" }
+    id: power_icon
+    size: 40
+    bpp: 2
+    glyphs: ["\U000F0241", "\U000F008E", "\U000F007A", "\U000F007B", "\U000F007C", "\U000F007D", "\U000F007E",
+             "\U000F007F", "\U000F0080", "\U000F0081", "\U000F0082", "\U000F0079"]
+  - file: { type: web, url: "https://raw.githubusercontent.com/Templarian/MaterialDesign-Webfont/v7.4.47/fonts/materialdesignicons-webfont.ttf" }
+    id: transit_icon  # train, subway, bus
+    size: 40
+    bpp: 2
+    glyphs: ["\U000F052C", "\U000F06AC", "\U000F00E7"]
+  - file: { type: web, url: "https://raw.githubusercontent.com/Templarian/MaterialDesign-Webfont/v7.4.47/fonts/materialdesignicons-webfont.ttf" }
+    id: wear_icon  # hanger, same size as the other tiles' icons
+    size: 56
+    bpp: 2
+    glyphs: ["\U000F02C8"]
+
+text_sensor:
+  - { platform: homeassistant, id: lirr_gct, entity_id: sensor.reterminal_lirr_to_gct }
+  - { platform: homeassistant, id: lirr_home, entity_id: "${lirr_home_entity}" }
+  - { platform: homeassistant, id: subway, entity_id: sensor.reterminal_subway }
+  - { platform: homeassistant, id: subway_alert, entity_id: sensor.reterminal_subway_alert }
+  - { platform: homeassistant, id: bus1, entity_id: "${bus1_entity}" }
+  - { platform: homeassistant, id: bus2, entity_id: "${bus2_entity}" }
+  # Transit page (home/transit.h).
+  - { platform: homeassistant, id: transit_west, entity_id: sensor.reterminal_transit_feeds, attribute: west }
+  - { platform: homeassistant, id: transit_east, entity_id: sensor.reterminal_transit_feeds, attribute: east }
+  - { platform: homeassistant, id: transit_alerts, entity_id: sensor.reterminal_transit_feeds, attribute: alerts }
+  - { platform: homeassistant, id: transit_subway, entity_id: sensor.reterminal_transit_arrivals, attribute: subway }
+  - { platform: homeassistant, id: transit_buses, entity_id: sensor.reterminal_transit_arrivals, attribute: buses }
+
+# The repo logs every touch's x/y; on the House page that would reveal the alarm code.
+logger:
+  logs:
+    touch: WARN

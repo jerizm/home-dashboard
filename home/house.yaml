@@ -1,0 +1,66 @@
+# fridge / sink / boiler temperatures (drawn in the header by home.yaml) + Alarmo keypad page.
+# Draw the tile: id(house)(it, {x, y, 370, 220});
+esphome:
+  includes:
+    - house.h
+
+globals:
+  - id: alarm_code
+    type: std::string
+    restore_value: no
+  - id: alarm_msg
+    type: std::string
+    restore_value: no
+  - id: house
+    type: std::function<void(display::Display &, display::Rect)>
+    restore_value: no
+    initial_value: |-
+      [](display::Display &it, display::Rect r) {
+        ui::house_tile(it, r, {alarm_state, alarm_changed_by,
+                               alarm_code->value(), alarm_msg->value(),
+                               [](const std::string &a) { alarm_cmd->execute(a); }});
+      }
+
+sensor:
+  - { platform: homeassistant, id: fridge_temp, entity_id: sensor.basement_fridge_temp_temperature }
+  - { platform: homeassistant, id: sink_temp, entity_id: sensor.sink_temperature_air_temperature }
+  - { platform: homeassistant, id: boiler_temp, entity_id: sensor.boiler_sensor_air_temperature }
+
+text_sensor:
+  - platform: homeassistant
+    id: alarm_changed_by
+    entity_id: alarm_control_panel.alarmo
+    attribute: changed_by
+  - platform: homeassistant
+    id: alarm_state
+    entity_id: alarm_control_panel.alarmo
+    on_value:
+      - if:
+          condition:
+            lambda: return ui::is_open("house");
+          then:
+            - lambda: id(alarm_msg) = "";
+            - component.update: epaper_display
+
+script:
+  - id: alarm_cmd
+    parameters:
+      svc: string
+    then:
+      - homeassistant.action:
+          action: !lambda return svc;
+          data:
+            entity_id: alarm_control_panel.alarmo
+            code: !lambda return id(alarm_code);
+          on_error:
+            - lambda: 'id(alarm_msg) = std::string(ui::tr().error) + error;'
+            - component.update: epaper_display
+      - lambda: id(alarm_code).clear();
+
+font:
+  - id: !extend i_s
+    glyphs:
+      - "\U000F0290"  # fridge
+      - "\U000F1B29"  # faucet
+      - "\U000F0F92"  # water-boiler
+      - "\U000F068A"  # shield-home
