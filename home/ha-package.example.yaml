@@ -1,0 +1,205 @@
+# Example: replace the placeholders with your stops: XXX = LIRR station code (TrainTime API), "00" = its GTFS stop id,
+# A/B = subway lines, Q00/Q01 = bus routes (MTA integration stops), Home = station name.
+# Home Assistant package for the reTerminal transit box. Copy to /config/packages/reterminal_packages.yaml and add
+# under `homeassistant:` in configuration.yaml:
+#   packages: !include_dir_named packages
+# Creates: sensor.reterminal_lirr_to_gct, sensor.reterminal_lirr_to_home, sensor.reterminal_subway_alert, sensor.reterminal_subway, sensor.reterminal_q00
+
+rest:
+  # LIRR TrainTime backend (unofficial, no key): westbound Home departures ending at Grand Central.
+  - resource: https://backend-unified.mylirr.org/arrivals/XXX
+    headers:
+      accept-version: "3.0"
+    scan_interval: 120
+    sensor:
+      - name: reTerminal LIRR to GCT
+        unique_id: reterminal_lirr_to_gct
+        value_template: >-
+          {%- set ts = now().timestamp() -%}
+          {%- set ns = namespace(t=[]) -%}
+          {%- for a in value_json.arrivals | default([]) | sort(attribute='time') if a.direction == 'W' and 'GCT' in a.stops and not a.status.canceled and a.time > ts -%}
+          {%- set ns.t = ns.t + [a.time | timestamp_custom('%-I:%M')] -%}
+          {%- endfor -%}
+          {{ ns.t[:4] | join('  ·  ') if ns.t else 'No trains' }}
+
+# MTA subway alerts (official, no key): first active A/B alert, live ones before planned work.
+  - resource: https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/camsys%2Fsubway-alerts.json
+    scan_interval: 300
+    timeout: 30
+    sensor:
+      - name: reTerminal subway alert
+        unique_id: reterminal_subway_alert
+        value_template: >-
+          {%- set ts = now().timestamp() | int -%}
+          {%- set ns = namespace(live=[], planned=[]) -%}
+          {%- for e in value_json.entity | default([]) -%}
+          {%- set a = e.alert -%}
+          {%- set t = (a['transit_realtime.mercury_alert'] | default({})).alert_type | default('') -%}
+          {%- set hit = a.informed_entity | default([]) | selectattr('route_id', 'defined') | map(attribute='route_id') | select('in', ['A', 'B']) | list -%}
+          {%- if hit and t != 'Station Notice' -%}
+          {%- for p in a.active_period | default([]) if p.start | default(0) <= ts and p.end | default(ts) >= ts -%}
+          {%- if loop.first -%}
+          {%- set h = (a.header_text.translation | selectattr('language', 'eq', 'en') | first).text | replace('\n', ' ') -%}
+          {%- if t.startswith('Planned') -%}{%- set ns.planned = ns.planned + [h] -%}{%- else -%}{%- set ns.live = ns.live + [h] -%}{%- endif -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {%- set all = ns.live + ns.planned -%}
+          {{ all[0][:250] if all else 'Good service' }}
+template:
+  - sensor:
+    # Merges every MTA integration subway stop whose route is A/B: next 5 arrivals, soonest first.
+      - name: reTerminal subway
+        unique_id: reterminal_subway
+        state: >-
+          {%- set ns = namespace(a=[]) -%}
+          {%- for e in integration_entities('mta') if e.endswith('_arrival') and states(e ~ '_route') in ['A', 'B'] and as_timestamp(states(e), 0) > now().timestamp() -%}
+          {%- set ns.a = ns.a + [(as_timestamp(states(e)), states(e ~ '_route'))] -%}
+          {%- endfor -%}
+          {%- for x in (ns.a | sort)[:5] -%}{{ x[1] }} {{ x[0] | timestamp_custom('%-I:%M') }}{{ '  ·  ' if not loop.last }}{%- else -%}No trains{%- endfor -%}
+      - name: reTerminal Q00
+        unique_id: reterminal_q00
+        state: >-
+          {%- set ns = namespace(a=[]) -%}
+          {%- for e in integration_entities('mta') if e.endswith('_arrival') and states(e ~ '_route') == 'Q00' and as_timestamp(states(e), 0) > now().timestamp() -%}
+          {%- set ns.a = ns.a + [as_timestamp(states(e))] -%}
+          {%- endfor -%}
+          {%- for x in (ns.a | sort)[:4] -%}{{ x | timestamp_custom('%-I:%M') }}{{ '  ·  ' if not loop.last }}{%- else -%}No buses{%- endfor -%}
+      - name: reTerminal Q01
+        unique_id: reterminal_q01
+        state: >-
+          {%- set ns = namespace(a=[]) -%}
+          {%- for e in integration_entities('mta') if e.endswith('_arrival') and states(e ~ '_route') == 'Q01' and as_timestamp(states(e), 0) > now().timestamp() -%}
+          {%- set ns.a = ns.a + [as_timestamp(states(e))] -%}
+          {%- endfor -%}
+          {%- for x in (ns.a | sort)[:4] -%}{{ x | timestamp_custom('%-I:%M') }}{{ '  ·  ' if not loop.last }}{%- else -%}No buses{%- endfor -%}
+      - name: reTerminal LIRR to Home
+        unique_id: reterminal_lirr_to_home
+        state: "{{ state_attr('sensor.reterminal_transit_feeds', 'east_short') or 'No trains' }}"
+    # Transit page: one line per subway line / bus route, route|times.
+      - name: reTerminal transit arrivals
+        unique_id: reterminal_transit_arrivals
+        state: "{{ integration_entities('mta') | count }}"
+        attributes:
+          subway: >-
+            {%- set ts = now().timestamp() -%}
+            {%- for r in ['A', 'B'] -%}
+            {%- set ns = namespace(t=[]) -%}
+            {%- for e in integration_entities('mta') if e.endswith('_arrival') and states(e ~ '_route') == r and as_timestamp(states(e), 0) > ts -%}
+            {%- set ns.t = ns.t + [as_timestamp(states(e))] -%}
+            {%- endfor -%}
+            {{ r }}|{{ ns.t | sort | map('timestamp_custom', '%-I:%M') | join('  ·  ') }}{{ '\n' if not loop.last }}
+            {%- endfor -%}
+          buses: >-
+            {%- set ts = now().timestamp() -%}
+            {%- for r in ['Q00', 'Q01'] -%}
+            {%- set ns = namespace(t=[]) -%}
+            {%- for e in integration_entities('mta') if e.endswith('_arrival') and states(e ~ '_route') == r and as_timestamp(states(e), 0) > ts -%}
+            {%- set ns.t = ns.t + [as_timestamp(states(e))] -%}
+            {%- endfor -%}
+            {{ r }}|{{ ns.t | sort | map('timestamp_custom', '%-I:%M') | join('  ·  ') }}{{ '\n' if not loop.last }}
+            {%- endfor -%}
+command_line:
+  - sensor:
+      name: reTerminal transit feeds
+      unique_id: reterminal_transit_feeds
+      scan_interval: 180
+      command_timeout: 90
+      value_template: "{{ value_json.updated }}"
+      json_attributes: [west, east, east_short, alerts]
+      command: |-
+        python3 - <<'EOF'
+        import json, time, urllib.request
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        TZ = ZoneInfo("America/New_York")
+        LIRR = "https://backend-unified.mylirr.org/arrivals/"
+        MTA = "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/camsys%2F"
+        HOME_STOP = "00"  # LIRR stop id of Home
+        now = time.time()
+
+
+        def get(url):
+            try:
+                req = urllib.request.Request(url, headers={"accept-version": "3.0"})
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    return json.load(r)
+            except Exception:
+                return None
+
+
+        def hm(t, ampm=False):  # no %-I: HA's container (musl) may not support it
+            d = datetime.fromtimestamp(t, TZ)
+            return f"{d.hour % 12 or 12}:{d.minute:02d}" + (" PM" if d.hour >= 12 else " AM") * ampm
+
+
+        def arrivals(code):
+            return sorted((get(LIRR + code) or {}).get("arrivals", []), key=lambda a: a["time"])
+
+
+        def en(t):
+            return next((x["text"] for x in (t or {}).get("translation", []) if x.get("language") == "en"), "")
+
+
+        fhl, gct, nyk = arrivals("XXX"), arrivals("GCT"), arrivals("NYK")
+
+        # Home -> Manhattan: time|destination|track|note
+        west = []
+        for a in fhl:
+            if a["direction"] != "W" or a["time"] <= now:
+                continue
+            st = a.get("stops", [])
+            dest = "GCT" if "GCT" in st else "Penn" if "NYK" in st else (st[-1] if st else "")
+            s = a.get("status", {})
+            note = "Canceled" if s.get("canceled") else "Held" if s.get("held") else ""
+            west.append(f"{hm(a['time'])}|{dest}|{a.get('track') or ''}|{note}")
+
+        # Manhattan -> Home: GCT/Penn departures whose train stops at Home (the GCT/Penn stop lists
+        # start at Jamaica, so match train numbers with the Home feed; a skipped stop there is "canceled").
+        home_east = {a["train_num"]: a["time"] for a in fhl if a["direction"] == "E" and not a.get("status", {}).get("canceled")}
+        east = sorted(
+            (a["time"], label, a.get("track") or "", home_east[a["train_num"]])
+            for feed, label in ((gct, "GCT"), (nyk, "Penn"))
+            for a in feed
+            if a["direction"] == "E" and a["time"] > now and a["train_num"] in home_east and not a.get("status", {}).get("canceled")
+        )
+
+        # Service changes: LIRR at Home, A/B, Q00/Q01. Active now first, then upcoming soon.
+        alerts = []
+        for order, (kind, horizon) in enumerate((("lirr", 7), ("subway", 3), ("bus", 7))):
+            for e in (get(MTA + kind + "-alerts.json") or {}).get("entity", []):
+                a = e.get("alert", {})
+                ie = a.get("informed_entity", [])
+                m = a.get("transit_realtime.mercury_alert", {})
+                if kind == "lirr":
+                    tag = "LIRR" if any(x.get("stop_id") == HOME_STOP for x in ie) else ""
+                elif kind == "subway":
+                    routes = {x.get("route_id") for x in ie} & {"A", "B"}
+                    tag = " ".join(sorted(routes)) if m.get("alert_type") != "Station Notice" else ""
+                else:
+                    routes = {(x.get("route_id") or "").split("_")[-1] for x in ie} & {"Q00", "Q01"}
+                    tag = " ".join(sorted(routes))
+                if not tag:
+                    continue
+                periods = a.get("active_period") or [{}]
+                on = any(p.get("start", 0) <= now <= p.get("end", now + 1) for p in periods)
+                nxt = min((p["start"] for p in periods if p.get("start", 0) > now), default=None)
+                if not on and (nxt is None or nxt > now + horizon * 86400):
+                    continue
+                when = "Now" if on else en(m.get("human_readable_active_period")) or datetime.fromtimestamp(nxt, TZ).strftime("%a ") + hm(nxt, True)
+                head = " ".join(en(a.get("header_text")).split()).replace("|", "/")[:220]
+                alerts.append((0 if on else nxt, order, f"{tag}|{when}|{head}"))
+        alerts = list(dict.fromkeys(line for *_, line in sorted(alerts, key=lambda x: x[:2])))
+
+        lirr_home_closed = any(line.startswith("LIRR|Now|") and "eastbound" in line.lower() and any(w in line.lower() for w in ("no ", "skip", "bypass")) for line in alerts)
+        short = "  ·  ".join(f"{label} {hm(t)}" for t, label, _, _ in east[:4])
+        print(json.dumps({
+            "updated": hm(now, True),
+            "west": "\n".join(west[:6]),
+            "east": "\n".join(f"{hm(t)}|{label}|{track}|{hm(fh)}" for t, label, track, fh in east[:6]),
+            "east_short": short or ("No stops at Home (service change)" if lirr_home_closed else "No trains"),
+            "alerts": "\n".join(alerts[:8]),
+        }))
+        EOF

@@ -1,0 +1,29 @@
+# Copy to local.yaml (git-ignored) and fill in your stops and inverters.
+# Transit labels on the screen.
+lirr_station: "Home"                  # LIRR home station
+lirr_out_label: "LIRR Home to Grand Central"
+lirr_in_label: "LIRR Grand Central / Penn to Home"
+subway_station: "Home St"
+subway_label: "A B at Home St"
+bus1_label: "Q00 at Home St to Somewhere"
+bus2_label: "Q01 at Home St to Elsewhere"
+# HA entities whose ids name the stops.
+lirr_home_entity: sensor.reterminal_lirr_to_home
+bus1_entity: sensor.reterminal_q00
+bus2_entity: sensor.reterminal_q01
+# Solar: Enphase inverter serials (sensor.inverter_<serial>_energy_production_today), in roof order.
+panel_0: "000000000000"
+panel_1: "000000000001"
+panel_2: "000000000002"
+panel_3: "000000000003"
+panel_4: "000000000004"
+panel_5: "000000000005"
+panel_6: "000000000006"
+panel_7: "000000000007"
+panel_8: "000000000008"
+panel_9: "000000000009"
+panel_10: "000000000010"
+panel_11: "000000000011"
+panel_12: "000000000012"
+panel_13: "000000000013"
+panel_14: "000000000014"

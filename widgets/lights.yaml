@@ -1,0 +1,127 @@
+# Lights: tile with a List button and a timer button; List (or the title) opens a sub-page with one toggle
+# per light (lights listed with widgets/light.yaml, `panel: <id>`).
+# The timer is an HA script (mode: restart) that switches a light off after a few minutes, e.g.:
+#   script:
+#     hall_timer:
+#       alias: Hall light timer
+#       mode: restart
+#       sequence:
+#         - action: light.turn_on
+#           target: { entity_id: light.hall }
+#         - delay: "00:05:00"
+#         - action: light.turn_off
+#           target: { entity_id: light.hall }
+#   packages:
+#     lights: !include { file: widgets/lights.yaml, vars: { id: lights, timer: script.hall_timer, timer_label: Hall 5 min } }
+#     hall: !include { file: widgets/light.yaml, vars: { id: hall, entity: light.hall, name: Hall, panel: lights } }
+# Draw: id(lights)(it, {x, y, 370, 220});
+defaults:
+  title: Lights
+  minutes: "5"        # the script's delay, to show the time left
+
+esphome:
+  includes:
+    - lights.h
+
+globals:
+  - id: ${id}_msg
+    type: std::string
+    restore_value: no
+  - id: ${id}
+    type: std::function<void(display::Display &, display::Rect)>
+    restore_value: no
+    initial_value: |-
+      [](display::Display &it, display::Rect r) {
+        ui::lights_tile(it, r, {"${id}", "${title}", "${timer_label}", ${id}_timer_state, ${id}_timer_since, ${minutes},
+                                ${id}_msg->value(),
+                                [](const std::string &a, const std::string &e) { ${id}_cmd->execute(a, e); },
+                                [](bool start) { ${id}_timer->execute(start ? "script.turn_on" : "script.turn_off"); }});
+      }
+
+text_sensor:
+  - platform: homeassistant
+    id: ${id}_timer_state
+    entity_id: ${timer}
+    on_value:
+      # Started or ended (not the first value at connection): the tile changes, redraw the dashboard too.
+      - if:
+          condition:
+            lambda: |-
+              static std::string prev;
+              const bool changed = !prev.empty() && prev != x;
+              prev = x;
+              return changed;
+          then:
+            - delay: 1500ms
+            - if:
+                condition:
+                  lambda: return ui::is_open("${id}") || ui::on_dashboard();
+                then:
+                  - component.update: epaper_display
+  - platform: homeassistant
+    id: ${id}_timer_since
+    entity_id: ${timer}
+    attribute: last_triggered
+
+interval:
+  # Time left: one redraw per minute while the timer runs.
+  - interval: 60s
+    then:
+      - if:
+          condition:
+            lambda: return id(${id}_timer_state).state == "on" && (ui::is_open("${id}") || ui::on_dashboard());
+          then:
+            - component.update: epaper_display
+
+script:
+  # Redraws the sub-page (or the dashboard right after a touch) once HA reports the new states.
+  - id: ${id}_redraw
+    mode: restart
+    then:
+      - delay: 1500ms
+      - if:
+          condition:
+            lambda: return ui::is_open("${id}") || (ui::on_dashboard() && id(last_touch) && millis() - id(last_touch) < 15000);
+          then:
+            - component.update: epaper_display
+  - id: ${id}_cmd
+    parameters:
+      svc: string
+      entities: string
+    then:
+      - if:
+          condition:
+            lambda: return entities.empty();
+          then:
+            - script.execute: ${id}_redraw
+          else:
+            - homeassistant.action:
+                action: !lambda return svc;
+                data:
+                  entity_id: !lambda return entities;
+                on_success:
+                  - script.execute: ${id}_redraw
+                on_error:
+                  - lambda: 'id(${id}_msg) = std::string(ui::tr().error) + error;'
+                  - script.execute: ${id}_redraw
+  - id: ${id}_timer
+    parameters:
+      svc: string
+    then:
+      - homeassistant.action:
+          action: !lambda return svc;
+          data:
+            entity_id: ${timer}
+          on_success:
+            - script.execute: ${id}_redraw
+          on_error:
+            - lambda: 'id(${id}_msg) = std::string(ui::tr().error) + error;'
+            - script.execute: ${id}_redraw
+
+font:
+  - id: !extend i_s
+    glyphs:
+      - "\U000F1253"  # lightbulb-group
+      - "\U000F06E8"  # lightbulb-on
+      - "\U000F0336"  # lightbulb-outline
+      - "\U000F051B"  # timer-outline
