@@ -116,7 +116,7 @@ display:
       id(house_power)(it, {1060, 820, 370, 220});
       id(solar_power)(it, {1454, 820, 370, 220});
       ui::zone({1046, 805, 792, 250}, [] { ui::open("energy", id(energy_view)); });  // both tiles open the Energy page
-      ui::wear(it, {1060, 1100, 370, 220}, id(wear_icon), id(weather_hourly));
+      ui::wear(it, {1060, 1100, 370, 220}, id(wear_icon), id(wear_item_icon), id(weather_hourly));
       id(house)(it, {1454, 1100, 370, 220});  // opens the Alarm keypad page
 
       // Last refresh time, bottom right under the tiles.
@@ -144,6 +144,11 @@ font:
     size: 56
     bpp: 2
     glyphs: ["\U000F02C8"]
+  - file: { type: web, url: "https://raw.githubusercontent.com/Templarian/MaterialDesign-Webfont/v7.4.47/fonts/materialdesignicons-webfont.ttf" }
+    id: wear_item_icon  # coat-rack, tshirt-crew, umbrella, hat-fedora, hand-back-left, shoe-formal
+    size: 40
+    bpp: 2
+    glyphs: ["\U000F109E", "\U000F0A7B", "\U000F054A", "\U000F0BA4", "\U000F0E46", "\U000F0B47"]
 
 text_sensor:
   - { platform: homeassistant, id: lirr_gct, entity_id: sensor.reterminal_lirr_to_gct }
