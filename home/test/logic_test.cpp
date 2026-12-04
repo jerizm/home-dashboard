@@ -64,13 +64,5 @@ int main() {
   assert(th.size() == 2 && th[0].hour == 13 && th[0].mean == 38.5f && th[1].max == 40.5f);
   assert(temp_hours("1|13|60|59|61\n", 1).size() == 1 && temp_hours("", 0).empty());
 
-  // wear_items: condition|temperature|probability|precipitation|hour|feels like
-  assert(wear_items("").empty());
-  assert((wear_items("sunny|70|0|0|13|70\n") == V{"No jacket"}));
-  assert((wear_items("sunny|47|0|0|13|41\nsunny|55|0|0|14|52\n") == V{"Warm coat"}));
-  assert((wear_items("rainy|45|80|0.1|13|38\n") == V{"Warm coat", "Umbrella 80 %", "Gloves"}));
-  assert((wear_items("snowy|28|60|0.2|13|20\n") == V{"Winter coat", "Hat & gloves", "Boots"}));
-  assert((wear_items("cloudy|50|0|0|13|\n") == V{"Jacket"}));  // no feels like: temperature
-
   puts("ok");
 }

@@ -2,7 +2,7 @@
 
 My reTerminal E1003 screen, based on [vcanuel/reterminal-e1003-ha](https://github.com/vcanuel/reterminal-e1003-ha) (MIT).
 
-- `home/`: my screen: `home.yaml` (layout), Energy, Transit, Alarm pages and the What to wear tile.
+- `home/`: my screen: `home.yaml` (layout), Energy, Transit, Alarm, thermostat and temperature history pages, and the date and time tile.
 - `home/ha-package.example.yaml`: the Home Assistant package that makes the transit sensors. Put in your stops, then copy to `/config/packages/`.
 - `home/local.yaml` (not committed): stop names, entity ids and inverter serials. Start from `home/local.example.yaml`.
 - Local changes to the upstream widgets: `widgets/lights.h`, `widgets/weather.h`, `widgets/weather.yaml`.
