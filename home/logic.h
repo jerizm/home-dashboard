@@ -72,6 +72,19 @@ inline std::vector<std::pair<std::string, float>> circuit_rows(const std::string
   return c;
 }
 
+// Hourly temperature statistics, index|hour|mean|min|max lines -> the rows of sensor `index`.
+struct TempHour {
+  int hour;
+  float mean, min, max;
+};
+inline std::vector<TempHour> temp_hours(const std::string &s, int index) {
+  std::vector<TempHour> v;
+  for (auto &f : lines(s))
+    if (f.size() >= 5 && !f[0].empty() && atoi(f[0].c_str()) == index)
+      v.push_back({atoi(f[1].c_str()), (float) atof(f[2].c_str()), (float) atof(f[3].c_str()), (float) atof(f[4].c_str())});
+  return v;
+}
+
 // Hourly lines: condition|temperature|precipitation probability|precipitation|hour|feels like. Max 3 items.
 inline std::vector<std::string> wear_items(const std::string &hourly) {
   int lo = 999, prob = 0;

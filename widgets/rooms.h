@@ -41,6 +41,21 @@ inline std::function<void()> target_change(const Room &room, float delta) {
   };
 }
 
+// One button per hvac mode across the page at y, h px high: the current one is filled.
+inline void mode_buttons(Display &it, const Room &room, int y, int h) {
+  auto modes = split(room.modes, ',');
+  const int n = modes.size(), gap = 40, w = n > 0 ? (1776 - (n - 1) * gap) / n : 0;
+  for (int i = 0; i < n; i++) {
+    std::string m = modes[i];
+    m.erase(0, m.find_first_not_of(' '));
+    button(it, {(int16_t) (48 + i * (w + gap)), (int16_t) y, (int16_t) w, (int16_t) h}, hvac_label(m),
+           m == room.mode->state, [room, m] {
+             room.msg = tr().sent;
+             room.send_mode(m);
+           });
+  }
+}
+
 inline void room_page(Display &it, const Room &room) {
   const Strings &t = tr();
   page_header(it, room.name);
@@ -68,20 +83,10 @@ inline void room_page(Display &it, const Room &room) {
   txt(it, 1624, 580, i_s, BLACK, TextAlign::CENTER, "\U000F11EC");  // plus-thick
   if (!room.msg.empty()) txt(it, 1392, 710, f_txt, GRAY, TextAlign::TOP_CENTER, room.msg);
 
-  // Hvac modes: the current one is filled.
+  // Hvac modes.
   it.filled_rectangle(48, 800, 1776, 3, LIGHT);
   txt(it, 48, 830, f_h2, BLACK, TextAlign::TOP_LEFT, t.mode);
-  auto modes = split(room.modes, ',');
-  const int n = modes.size(), gap = 40, w = n > 0 ? (1776 - (n - 1) * gap) / n : 0;
-  for (int i = 0; i < n; i++) {
-    std::string m = modes[i];
-    m.erase(0, m.find_first_not_of(' '));
-    button(it, {(int16_t) (48 + i * (w + gap)), 950, (int16_t) w, 220}, hvac_label(m), m == room.mode->state,
-           [room, m] {
-             room.msg = tr().sent;
-             room.send_mode(m);
-           });
-  }
+  mode_buttons(it, room, 950, 220);
 }
 
 // Wide row (heating page, ~1776 x 118): name, temperature, target with -/+; touching the name opens the sub-page.

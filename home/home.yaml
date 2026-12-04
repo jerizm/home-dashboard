@@ -39,6 +39,7 @@ esphome:
     - logic.h
     - transit.h
     - wear.h
+    - temps.h
 
 # Upstream relies on the captive portal for Wi-Fi; set it here so a USB flash comes up connected.
 wifi:
@@ -57,7 +58,8 @@ display:
       ui::txt(it, 1864, 6, id(power_icon), ui::GRAY, TextAlign::TOP_RIGHT,
               id(on_mains) ? "\U000F0241" : bat[std::isnan(lvl) ? 0 : std::clamp((int) ((lvl + 5) / 10), 0, 10)]);
 
-      // Temperature bar at the very top: 9 cells of 194 px (name over value). The 6 rooms open the thermostat page.
+      // Temperature bar at the very top: 9 cells of 194 px (name over value). A room opens its thermostat page,
+      // Fridge / Sink / Boiler their last 24 hours.
       const std::pair<const char *, sensor::Sensor *> temps[] = {
           {"Living", id(living_room_cur)}, {"Bedroom", id(bedroom_cur)}, {"Kid's", id(kids_room_cur)},
           {"Back BR", id(back_bedroom_cur)}, {"Bath", id(bathroom_cur)}, {"Basement", id(basement_cur)},
@@ -67,11 +69,17 @@ display:
         ui::txt(it, cx, 16, id(f_small), ui::GRAY, TextAlign::TOP_CENTER, temps[i].first);
         ui::txt(it, cx, 52, id(f_txt_b), ui::BLACK, TextAlign::TOP_CENTER, ui::fmt(temps[i].second->state, 0) + "°");
       }
-      ui::zone({48, 0, 6 * 194, 104}, [] {
-        ui::open("heating", [](display::Display &it) {
-          ui::heating_page(it, "Rooms", {id(living_room), id(bedroom), id(kids_room), id(back_bedroom), id(bathroom), id(basement)});
+      const std::function<void()> dials[] = {id(living_room_dial), id(bedroom_dial), id(kids_room_dial),
+                                             id(back_bedroom_dial), id(bathroom_dial), id(basement_dial)};
+      for (int i = 0; i < 6; i++) ui::zone({(int16_t) (48 + i * 194), 0, 194, 104}, dials[i]);
+      static const char *const sensor_names[] = {"Fridge", "Sink", "Boiler"};
+      for (int i = 0; i < 3; i++)
+        ui::zone({(int16_t) (48 + (6 + i) * 194), 0, 194, 104}, [i] {
+          ui::open(std::string("temp_") + sensor_names[i], [i](display::Display &it) {
+            sensor::Sensor *const now[] = {id(fridge_temp), id(sink_temp), id(boiler_temp)};
+            ui::temp_page(it, sensor_names[i], now[i], id(temp_hours), i);
+          });
         });
-      });
       it.filled_rectangle(48, 108, 1776, 4, ui::BLACK);
 
       id(weather)(it, {40, 128, 978, 620});

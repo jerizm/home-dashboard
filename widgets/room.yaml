@@ -14,6 +14,7 @@ defaults:
 esphome:
   includes:
     - rooms.h
+    - thermostat.h
 
 globals:
   - id: ${id}_set
@@ -33,6 +34,20 @@ globals:
                              ${id}_action, ${id}_mode, "${modes}", ${step}, ${id}_set->value(), ${id}_msg->value(),
                              [] { ${id}_send_target->execute(); },
                              [](const std::string &m) { ${id}_send_mode->execute(m); }});
+      }
+  # Opens the round thermostat dial page (widgets/thermostat.h): ui::zone(r, id(${id}_dial));
+  - id: ${id}_dial
+    type: std::function<void()>
+    restore_value: no
+    initial_value: |-
+      [] {
+        ${id}_msg->value() = "";
+        ui::open("${id}", [](display::Display &it) {
+          ui::thermostat_page(it, ui::Room{"${id}", "${name}", ${id}_cur, ${id}_target, ${id}_hum, ${id}_min, ${id}_max,
+                                           ${id}_action, ${id}_mode, "${modes}", ${step}, ${id}_set->value(), ${id}_msg->value(),
+                                           [] { ${id}_send_target->execute(); },
+                                           [](const std::string &m) { ${id}_send_mode->execute(m); }});
+        });
       }
   # Tile with target -/+ (370 x 220), for ui::heating.
   - id: ${id}_tile

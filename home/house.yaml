@@ -1,10 +1,13 @@
-# fridge / sink / boiler temperatures (drawn in the header by home.yaml) + Alarmo keypad page.
+# fridge / sink / boiler temperatures (drawn in the header by home.yaml) and their last 24 hours + Alarmo keypad page.
 # Draw the tile: id(house)(it, {x, y, 370, 220});
 esphome:
   includes:
     - house.h
 
 globals:
+  - id: temp_hours  # last 24 hours of fridge (0), sink (1), boiler (2): index|hour|mean|min|max per line
+    type: std::string
+    restore_value: no
   - id: alarm_code
     type: std::string
     restore_value: no
@@ -43,6 +46,32 @@ text_sensor:
             - component.update: epaper_display
 
 script:
+  - id: !extend fetch_data
+    then:
+      - homeassistant.action:
+          action: recorder.get_statistics
+          data:
+            period: hour
+          data_template:  # rendered by HA
+            start_time: "{{ (now().replace(minute=0, second=0, microsecond=0) - timedelta(hours=24)).isoformat() }}"  # 24 whole hours
+            types: "{{ ['mean', 'min', 'max'] }}"
+            statistic_ids: "{{ ['sensor.basement_fridge_temp_temperature', 'sensor.sink_temperature_air_temperature', 'sensor.boiler_sensor_air_temperature'] }}"
+          capture_response: true
+          response_template: |-
+            {%- for k in ['sensor.basement_fridge_temp_temperature', 'sensor.sink_temperature_air_temperature', 'sensor.boiler_sensor_air_temperature'] -%}
+            {%- set i = loop.index0 -%}
+            {%- for r in response.statistics.get(k, []) if r.mean is number -%}
+            {{ i }}|{{ as_local(as_datetime(r.start)).hour }}|{{ r.mean | round(1) }}|{{ r.min | round(1) }}|{{ r.max | round(1) }}
+            {% endfor -%}
+            {%- endfor -%}
+          on_success:
+            - lambda: |-
+                auto v = response["response"];
+                id(temp_hours) = v.is<const char *>() ? std::string(v.as<const char *>()) : "";
+          on_error:
+            - logger.log:
+                format: "recorder.get_statistics (temperatures): %s"
+                args: ["error.c_str()"]
   - id: alarm_cmd
     parameters:
       svc: string

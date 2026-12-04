@@ -59,6 +59,11 @@ int main() {
   auto c = circuit_rows("Fridge|249\nOther|-5\nbad\n");
   assert(c.size() == 2 && c[0].first == "Fridge" && c[0].second == 249 && c[1].second == 0);
 
+  // temp_hours: index|hour|mean|min|max, only the rows of the index asked
+  auto th = temp_hours("0|13|38.5|37|40\n1|13|60|59|61\nbad\n|1|2|3|4\n0|14|39|38|40.5\n", 0);
+  assert(th.size() == 2 && th[0].hour == 13 && th[0].mean == 38.5f && th[1].max == 40.5f);
+  assert(temp_hours("1|13|60|59|61\n", 1).size() == 1 && temp_hours("", 0).empty());
+
   // wear_items: condition|temperature|probability|precipitation|hour|feels like
   assert(wear_items("").empty());
   assert((wear_items("sunny|70|0|0|13|70\n") == V{"No jacket"}));
