@@ -120,9 +120,26 @@ display:
         });
       });
 
-      id(house_power)(it, {1060, 820, 370, 220});
-      id(solar_power)(it, {1454, 820, 370, 220});
-      ui::zone({1046, 805, 792, 250}, [] { ui::open("energy", id(energy_view)); });  // both tiles open the Energy page
+      // Energy tile: solar production and house use; opens the Energy page.
+      auto watts = [](float p) { return std::isnan(p) ? std::string("--") : p >= 1000 ? ui::fmt(p / 1000, 2) + " kW" : ui::fmt(p, 0) + " W"; };
+      ui::txt(it, 1060, 820, id(i_s), ui::BLACK, TextAlign::TOP_LEFT, "\U000F0241");
+      ui::txt(it, 1130, 832, id(f_small), ui::GRAY, TextAlign::TOP_LEFT, "Energy");
+      ui::kv(it, 1060, 910, 370, "Solar", watts(id(solar_power_power).state));
+      ui::kv(it, 1060, 980, 370, "Usage", watts(id(house_power_power).state));
+      ui::zone({1046, 805, 396, 250}, [] { ui::open("energy", id(energy_view)); });
+
+      // Sports (1454, 820, 370 x 270): Knicks, Giants, F1, one "label|value" line each from sensor.reterminal_sports.
+      static const char *const sport_icons[] = {"\U000F0806", "\U000F025D", "\U000F023C"};  // basketball, football, flag-checkered
+      const auto games = ui::split(id(sports).state, '\n');
+      for (int i = 0; i < 3; i++) {
+        const int y = 820 + i * 85;
+        auto f = ui::split(i < (int) games.size() ? games[i] : "", '|');
+        f.resize(2);
+        if (f[1].empty()) f[1] = "--";
+        ui::txt(it, 1454, y - 4, id(transit_icon), ui::GRAY, TextAlign::TOP_LEFT, sport_icons[i]);
+        ui::txt(it, 1502, y, id(f_small), ui::GRAY, TextAlign::TOP_LEFT, f[0]);
+        ui::txt(it, 1454, y + 36, ui::fit(it, f[1], 370, {id(f_txt_b), id(f_small)}), ui::BLACK, TextAlign::TOP_LEFT, f[1]);
+      }
       id(house)(it, {1454, 1100, 370, 220});  // opens the Alarm keypad page
 
       // Date and time of the last refresh, in the bottom row: weekday, time, month and day.
@@ -144,10 +161,10 @@ font:
     glyphs: ["\U000F0241", "\U000F008E", "\U000F007A", "\U000F007B", "\U000F007C", "\U000F007D", "\U000F007E",
              "\U000F007F", "\U000F0080", "\U000F0081", "\U000F0082", "\U000F0079"]
   - file: { type: web, url: "https://raw.githubusercontent.com/Templarian/MaterialDesign-Webfont/v7.4.47/fonts/materialdesignicons-webfont.ttf" }
-    id: transit_icon  # train, subway, bus
+    id: transit_icon  # train, subway, bus; basketball, football, flag-checkered (sports)
     size: 40
     bpp: 2
-    glyphs: ["\U000F052C", "\U000F06AC", "\U000F00E7"]
+    glyphs: ["\U000F052C", "\U000F06AC", "\U000F00E7", "\U000F0806", "\U000F025D", "\U000F023C"]
 
 text_sensor:
   - { platform: homeassistant, id: lirr_gct, entity_id: sensor.reterminal_lirr_to_gct }
@@ -156,6 +173,7 @@ text_sensor:
   - { platform: homeassistant, id: subway_alert, entity_id: sensor.reterminal_subway_alert }
   - { platform: homeassistant, id: bus1, entity_id: "${bus1_entity}" }
   - { platform: homeassistant, id: bus2, entity_id: "${bus2_entity}" }
+  - { platform: homeassistant, id: sports, entity_id: sensor.reterminal_sports }  # Knicks, Giants, F1 (TeamTracker)
   # Transit page (home/transit.h).
   - { platform: homeassistant, id: transit_west, entity_id: sensor.reterminal_transit_feeds, attribute: west }
   - { platform: homeassistant, id: transit_east, entity_id: sensor.reterminal_transit_feeds, attribute: east }
