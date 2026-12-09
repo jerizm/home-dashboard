@@ -1,4 +1,4 @@
-# Energy page (IoTaWatt + Enphase panels), opened from the Electricity and Solar tiles by home.yaml:
+# Energy page (IoTaWatt + Enphase panels), opened from the Energy tile by home.yaml:
 #   ui::open("energy", id(energy_view));
 # Uses the house_power / solar_power tiles' sensors; history comes from recorder.get_statistics on each refresh.
 esphome:

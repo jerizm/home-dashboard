@@ -3,7 +3,7 @@
 # Home Assistant package for the reTerminal transit box. Copy to /config/packages/reterminal_packages.yaml and add
 # under `homeassistant:` in configuration.yaml:
 #   packages: !include_dir_named packages
-# Creates: sensor.reterminal_lirr_to_gct, sensor.reterminal_lirr_to_home, sensor.reterminal_subway_alert, sensor.reterminal_subway, sensor.reterminal_q00
+# Creates: sensor.reterminal_lirr_to_gct, sensor.reterminal_lirr_to_home, sensor.reterminal_subway_alert, sensor.reterminal_subway, sensor.reterminal_q00, sensor.reterminal_sports
 
 rest:
   # LIRR TrainTime backend (unofficial, no key): westbound Home departures ending at Grand Central.
@@ -47,6 +47,11 @@ rest:
           {%- endfor -%}
           {%- set all = ns.live + ns.planned -%}
           {{ all[0][:250] if all else 'Good service' }}
+# TeamTracker (HACS) sensors for the sports box: sensor.knicks, sensor.giants, sensor.f1 (any driver: the schedule).
+sensor:
+  - { platform: teamtracker, league_id: NBA, team_id: NY, name: knicks }
+  - { platform: teamtracker, league_id: NFL, team_id: NYG, name: giants }
+  - { platform: teamtracker, league_id: F1, team_id: "*", name: f1 }
 template:
   - sensor:
     # Merges every MTA integration subway stop whose route is A/B: next 5 arrivals, soonest first.
@@ -77,6 +82,31 @@ template:
       - name: reTerminal LIRR to Home
         unique_id: reterminal_lirr_to_home
         state: "{{ state_attr('sensor.reterminal_transit_feeds', 'east_short') or 'No trains' }}"
+    # Sports box: one "label|value" line each for the Knicks, the Giants and F1, from the TeamTracker sensors above.
+      - name: reTerminal sports
+        unique_id: reterminal_sports
+        state: >-
+          {%- macro when(d) -%}
+          {%- set t = as_timestamp(d, 0) -%}
+          {{- (t | timestamp_custom('%a %I:%M %p') if t - now().timestamp() < 6 * 86400 else t | timestamp_custom('%b %d')) | regex_replace(' 0', ' ') -}}
+          {%- endmacro -%}
+          {%- for e, name in [('sensor.knicks', 'Knicks'), ('sensor.giants', 'Giants')] -%}
+          {%- set s = states(e) -%}
+          {%- set us, them = state_attr(e, 'team_score'), state_attr(e, 'opponent_score') -%}
+          {%- set opp = ('vs ' if state_attr(e, 'team_homeaway') == 'home' else '@ ') ~ state_attr(e, 'opponent_abbr') -%}
+          {%- if s == 'IN' -%}{{ name }} · {{ state_attr(e, 'clock') }}|{{ us }}-{{ them }} {{ opp }}
+          {%- elif s == 'POST' -%}{{ name }} · Final|{{ 'W' if state_attr(e, 'team_winner') else 'T' if us == them else 'L' }} {{ us }}-{{ them }} {{ opp }}
+          {%- elif s == 'PRE' -%}{{ name }} · Next|{{ when(state_attr(e, 'date')) }} {{ opp }}
+          {%- else -%}{{ name }}|No game
+          {%- endif %}{{ '\n' }}
+          {%- endfor -%}
+          {%- set s = states('sensor.f1') -%}
+          {%- set gp = 'F1 · ' ~ (state_attr('sensor.f1', 'location') or '').split(',')[0] ~ ' GP' -%}
+          {%- set session = state_attr('sensor.f1', 'quarter') -%}
+          {%- if s == 'PRE' -%}{{ gp }}|{{ session }} {{ when(state_attr('sensor.f1', 'date')) }}
+          {%- elif s in ['IN', 'POST'] -%}{{ gp }}|{{ session }} {{ 'live' if s == 'IN' else 'final' }}
+          {%- else -%}F1|No race
+          {%- endif -%}
     # Transit page: one line per subway line / bus route, route|times.
       - name: reTerminal transit arrivals
         unique_id: reterminal_transit_arrivals
