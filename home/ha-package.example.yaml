@@ -3,7 +3,7 @@
 # Home Assistant package for the reTerminal transit box. Copy to /config/packages/reterminal_packages.yaml and add
 # under `homeassistant:` in configuration.yaml:
 #   packages: !include_dir_named packages
-# Creates: sensor.reterminal_lirr_to_gct, sensor.reterminal_lirr_to_home, sensor.reterminal_subway_alert, sensor.reterminal_subway, sensor.reterminal_q00, sensor.reterminal_sports
+# Creates: sensor.reterminal_lirr_to_gct, sensor.reterminal_lirr_to_home, sensor.reterminal_subway_alert, sensor.reterminal_subway, sensor.reterminal_q00, sensor.reterminal_sports_scores
 
 rest:
   # LIRR TrainTime backend (unofficial, no key): westbound Home departures ending at Grand Central.
@@ -47,11 +47,6 @@ rest:
           {%- endfor -%}
           {%- set all = ns.live + ns.planned -%}
           {{ all[0][:250] if all else 'Good service' }}
-# TeamTracker (HACS) sensors for the sports box: sensor.knicks, sensor.giants, sensor.f1 (any driver: the schedule).
-sensor:
-  - { platform: teamtracker, league_id: NBA, team_id: NY, name: knicks }
-  - { platform: teamtracker, league_id: NFL, team_id: NYG, name: giants }
-  - { platform: teamtracker, league_id: F1, team_id: "*", name: f1 }
 template:
   - sensor:
     # Merges every MTA integration subway stop whose route is A/B: next 5 arrivals, soonest first.
@@ -82,31 +77,6 @@ template:
       - name: reTerminal LIRR to Home
         unique_id: reterminal_lirr_to_home
         state: "{{ state_attr('sensor.reterminal_transit_feeds', 'east_short') or 'No trains' }}"
-    # Sports box: one "label|value" line each for the Knicks, the Giants and F1, from the TeamTracker sensors above.
-      - name: reTerminal sports
-        unique_id: reterminal_sports
-        state: >-
-          {%- macro when(d) -%}
-          {%- set t = as_timestamp(d, 0) -%}
-          {{- (t | timestamp_custom('%a %I:%M %p') if t - now().timestamp() < 6 * 86400 else t | timestamp_custom('%b %d')) | regex_replace(' 0', ' ') -}}
-          {%- endmacro -%}
-          {%- for e, name in [('sensor.knicks', 'Knicks'), ('sensor.giants', 'Giants')] -%}
-          {%- set s = states(e) -%}
-          {%- set us, them = state_attr(e, 'team_score'), state_attr(e, 'opponent_score') -%}
-          {%- set opp = ('vs ' if state_attr(e, 'team_homeaway') == 'home' else '@ ') ~ state_attr(e, 'opponent_abbr') -%}
-          {%- if s == 'IN' -%}{{ name }} · {{ state_attr(e, 'clock') }}|{{ us }}-{{ them }} {{ opp }}
-          {%- elif s == 'POST' -%}{{ name }} · Final|{{ 'W' if state_attr(e, 'team_winner') else 'T' if us == them else 'L' }} {{ us }}-{{ them }} {{ opp }}
-          {%- elif s == 'PRE' -%}{{ name }} · Next|{{ when(state_attr(e, 'date')) }} {{ opp }}
-          {%- else -%}{{ name }}|No game
-          {%- endif %}{{ '\n' }}
-          {%- endfor -%}
-          {%- set s = states('sensor.f1') -%}
-          {%- set gp = 'F1 · ' ~ (state_attr('sensor.f1', 'location') or '').split(',')[0] ~ ' GP' -%}
-          {%- set session = state_attr('sensor.f1', 'quarter') -%}
-          {%- if s == 'PRE' -%}{{ gp }}|{{ session }} {{ when(state_attr('sensor.f1', 'date')) }}
-          {%- elif s in ['IN', 'POST'] -%}{{ gp }}|{{ session }} {{ 'live' if s == 'IN' else 'final' }}
-          {%- else -%}F1|No race
-          {%- endif -%}
     # Transit page: one line per subway line / bus route, route|times.
       - name: reTerminal transit arrivals
         unique_id: reterminal_transit_arrivals
@@ -131,6 +101,56 @@ template:
             {{ r }}|{{ ns.t | sort | map('timestamp_custom', '%-I:%M') | join('  ·  ') }}{{ '\n' if not loop.last }}
             {%- endfor -%}
 command_line:
+  # Sports box: Knicks, then Giants: last 2 games and the next one, "game|game|game" per line (ESPN, no key).
+  - sensor:
+      name: reTerminal sports scores
+      unique_id: reterminal_sports_scores
+      scan_interval: 300
+      command_timeout: 60
+      command: |-
+        python3 - <<'EOF'
+        import json, time, urllib.request
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        TZ = ZoneInfo("America/New_York")
+        TEAMS = (("basketball/nba", "18"), ("football/nfl", "19"))  # ESPN team ids: Knicks, Giants
+
+
+        def hm(d):  # no %-I: HA's container (musl) may not support it
+            return f"{d.hour % 12 or 12}:{d.minute:02d} " + ("PM" if d.hour >= 12 else "AM")
+
+
+        def line(e, tid):
+            c = e["competitions"][0]
+            us = next(x for x in c["competitors"] if x["id"] == tid)
+            them = next(x for x in c["competitors"] if x["id"] != tid)
+            opp = ("" if us["homeAway"] == "home" else "@ ") + them["team"]["abbreviation"]
+            state = c["status"]["type"]["state"]
+            if state == "pre":
+                d = datetime.fromisoformat(c["date"].replace("Z", "+00:00")).astimezone(TZ)
+                when = f"{d:%a} {hm(d)}" if d.timestamp() - time.time() < 6 * 86400 else f"{d:%b} {d.day}"
+                return f"{when} {opp}"
+            score = f"{us['score']['displayValue']}-{them['score']['displayValue']}"
+            if state == "in":
+                return f"Live {score} {opp}"
+            return f"{'W' if us.get('winner') else 'L' if them.get('winner') else 'T'} {score} {opp}"
+
+
+        rows = []
+        for path, tid in TEAMS:
+            try:  # one team's bad data (TBD opponent, missing score) must not blank the other
+                with urllib.request.urlopen(f"https://site.api.espn.com/apis/site/v2/sports/{path}/teams/{tid}/schedule", timeout=20) as r:
+                    events = sorted(json.load(r).get("events", []), key=lambda e: e["date"])
+                # shortcut: only the current season type (no preseason/playoff mix), fine for the regular season.
+                done = [e for e in events if e["competitions"][0]["status"]["type"]["state"] == "post"
+                        and all("score" in x for x in e["competitions"][0]["competitors"])]  # skips postponed games
+                nxt = [e for e in events if e["competitions"][0]["status"]["type"]["state"] in ("in", "pre")]
+                rows.append("|".join(line(e, tid) for e in done[-2:] + nxt[:1]) or "--")  # never empty: HA strips a leading newline
+            except Exception:
+                rows.append("--")
+        print("\n".join(rows))
+        EOF
   - sensor:
       name: reTerminal transit feeds
       unique_id: reterminal_transit_feeds

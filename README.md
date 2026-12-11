@@ -2,8 +2,8 @@
 
 My reTerminal E1003 screen, based on [vcanuel/reterminal-e1003-ha](https://github.com/vcanuel/reterminal-e1003-ha) (MIT).
 
-- `home/`: my screen: `home.yaml` (layout), Energy, Transit, Alarm, thermostat and temperature history pages, the date and time tile, and the sports box (Knicks, Giants, next F1 session).
-- `home/ha-package.example.yaml`: the Home Assistant package that makes the transit and sports sensors. Sports needs [TeamTracker](https://github.com/vasqued2/ha-teamtracker) (HACS). Put in your stops and TeamTracker sensors, then copy to `/config/packages/`.
+- `home/`: my screen: `home.yaml` (layout), Energy, Transit, Alarm, thermostat and temperature history pages, the date and time tile, and the sports box (Knicks and Giants: last 2 games and the next one).
+- `home/ha-package.example.yaml`: the Home Assistant package that makes the transit and sports sensors. Put in your stops, then copy to `/config/packages/`.
 - `home/local.yaml` (not committed): stop names, entity ids and inverter serials. Start from `home/local.example.yaml`.
 - Local changes to the upstream widgets: `widgets/lights.h`, `widgets/weather.h`, `widgets/weather.yaml`.
 
