@@ -1,6 +1,6 @@
 #pragma once
 #include "logic.h"
-// Temperature history page, opened from Fridge / Sink / Boiler in the top bar: now, 24 h average, low and high,
+// Temperature history page, opened from the fridges / Sink / Boiler in the top bar: now, 24 h average, low and high,
 // and a chart of the hourly mean (line) with each hour's low-high range (gray) and the average (dashed).
 
 namespace ui {
