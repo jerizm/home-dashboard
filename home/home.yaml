@@ -57,25 +57,27 @@ display:
       ui::txt(it, 1864, 6, id(power_icon), ui::GRAY, TextAlign::TOP_RIGHT,
               id(on_mains) ? "\U000F0241" : bat[std::isnan(lvl) ? 0 : std::clamp((int) ((lvl + 5) / 10), 0, 10)]);
 
-      // Temperature bar at the very top: 9 cells of 194 px (name over value). A room opens its thermostat page,
-      // Fridge / Sink / Boiler their last 24 hours.
+      // Temperature bar at the very top: 10 cells of 177 px (name over value). A room opens its thermostat page,
+      // the fridges / Sink / Boiler their last 24 hours.
+      const int cw = 177;
       const std::pair<const char *, sensor::Sensor *> temps[] = {
           {"Living", id(living_room_cur)}, {"Bedroom", id(bedroom_cur)}, {"Kid's", id(kids_room_cur)},
           {"Back BR", id(back_bedroom_cur)}, {"Bath", id(bathroom_cur)}, {"Basement", id(basement_cur)},
-          {"Fridge", id(fridge_temp)}, {"Sink", id(sink_temp)}, {"Boiler", id(boiler_temp)}};
-      for (int i = 0; i < 9; i++) {
-        const int cx = 48 + i * 194 + 97;
+          {"B. Fridge", id(fridge_temp)}, {"K. Fridge", id(kitchen_fridge_temp)}, {"Sink", id(sink_temp)}, {"Boiler", id(boiler_temp)}};
+      for (int i = 0; i < 10; i++) {
+        const int cx = 48 + i * cw + cw / 2;
         ui::txt(it, cx, 16, id(f_small), ui::GRAY, TextAlign::TOP_CENTER, temps[i].first);
         ui::txt(it, cx, 52, id(f_txt_b), ui::BLACK, TextAlign::TOP_CENTER, ui::fmt(temps[i].second->state, 0) + "°");
       }
       const std::function<void()> dials[] = {id(living_room_dial), id(bedroom_dial), id(kids_room_dial),
                                              id(back_bedroom_dial), id(bathroom_dial), id(basement_dial)};
-      for (int i = 0; i < 6; i++) ui::zone({(int16_t) (48 + i * 194), 0, 194, 104}, dials[i]);
-      static const char *const sensor_names[] = {"Fridge", "Sink", "Boiler"};
-      for (int i = 0; i < 3; i++)
-        ui::zone({(int16_t) (48 + (6 + i) * 194), 0, 194, 104}, [i] {
+      for (int i = 0; i < 6; i++) ui::zone({(int16_t) (48 + i * cw), 0, cw, 104}, dials[i]);
+      // Same order as the statistic ids in house.yaml (temp_hours index).
+      static const char *const sensor_names[] = {"Basement fridge", "Kitchen fridge", "Sink", "Boiler"};
+      for (int i = 0; i < 4; i++)
+        ui::zone({(int16_t) (48 + (6 + i) * cw), 0, cw, 104}, [i] {
           ui::open(std::string("temp_") + sensor_names[i], [i](display::Display &it) {
-            sensor::Sensor *const now[] = {id(fridge_temp), id(sink_temp), id(boiler_temp)};
+            sensor::Sensor *const now[] = {id(fridge_temp), id(kitchen_fridge_temp), id(sink_temp), id(boiler_temp)};
             ui::temp_page(it, sensor_names[i], now[i], id(temp_hours), i);
           });
         });
